@@ -1,0 +1,17 @@
+Write a customer-facing explainer for a support team snippet.
+
+Topic: {{ $('Fee facts library').first().json.fee_facts.topic }}
+What users are confused about (from reviews): {{ $('Fee facts library').first().json.fee_issue.user_confusion }}
+
+Rules:
+- Use ONLY the APPROVED FACTS below. Do not add any number, rule, claim or source that is not in them.
+- Neutral, facts-only tone. No marketing, no apology, no opinion, no investment advice, no recommendation.
+- Every bullet must restate one or more APPROVED FACTS in plain English. Nothing else.
+- Do NOT explain why charges exist, do NOT say whether fees are or are not "hidden", do NOT say what can or cannot be shown in the app, do NOT defend or criticise Groww.
+- 4 to 6 bullet points. Each bullet is one sentence of at most 30 words, for a retail investor.
+- The first bullet should state which charges apply when shares are sold (this is what users are confused about).
+
+Return ONLY valid JSON (no markdown fences): {"title":"","bullets":["",""]}
+
+APPROVED FACTS:
+{{ $('Fee facts library').first().json.fee_facts.facts.map(f => '- ' + f).join('\n') }}
