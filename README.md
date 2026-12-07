@@ -75,6 +75,36 @@ git add data && git commit -m "data refresh" && git push
 
 To change the workflow itself, edit [scripts/build_n8n_workflow.py](scripts/build_n8n_workflow.py) and run `python3 scripts/build_n8n_workflow.py`. This regenerates the workflow JSON.
 
+## Web app (frontend)
+
+A Next.js app in [frontend/](frontend/), deployed on Vercel. It talks to the n8n workflow through webhooks:
+
+| Step | What you see |
+|---|---|
+| **Load** | Collected reviews (from this repo) or **upload your own CSV** (columns are detected automatically). Time range: 4, 8 or 12 weeks. Ratings: all, 1–2★, 3★ or 4–5★ |
+| **Insights** | KPI tiles; a **theme map** with real review counts, share and average ★ for each theme; star split; reviews per week and rating per week; 3 verified quotes; a **fee-confusion panel** with mention counts per charge type and the most upset reviews |
+| **Pulse** | The weekly pulse with a live word count (out of 250) and the fee explainer (bullets, official links, last-checked date), each with a **Copy** button |
+| **Approve** | The two actions (`notes.append_entry` → Google Doc, `gmail.create_draft` → Gmail), **your name (required)**, an optional **draft to** address, and a preview of the exact JSON that will be saved. Then **Approve & run actions** or **Reject** |
+
+How it connects: the app sends the filtered reviews to the n8n webhook `Run from app (webhook)`, which is protected with a secret header. n8n replies with the results and pauses at **`APPROVAL - wait for app`**. The app's Approve or Reject button resumes it. Scheduled and manual runs still use the Gmail approval email.
+
+**Approval gate in the app:** the Approve step. Nothing is written to the Doc, and no draft is created, until you click **Approve & run actions**.
+
+### Run locally
+
+```bash
+cd frontend
+cp .env.example .env.local     # set APP_PASSCODE; MOCK_N8N=1 replays a sample run without n8n
+npm install
+npm run dev                    # http://localhost:3000
+```
+
+### Deploy to Vercel
+
+1. In Vercel, click **Add New → Project**, import this repo, and set **Root Directory** to `frontend`.
+2. Add these environment variables: `N8N_WEBHOOK_URL`, `N8N_SECRET`, `N8N_SECRET_HEADER` (`x-pulse-secret`), `APP_PASSCODE`.
+3. Click **Deploy**.
+
 ## Guardrails
 
 | Risk | Guardrail |
@@ -89,7 +119,7 @@ To change the workflow itself, edit [scripts/build_n8n_workflow.py](scripts/buil
 
 | Deliverable | Location |
 |---|---|
-| Working prototype | n8n workflow ([JSON](n8n/weekly_pulse_workflow.json)) + demo video |
+| Working prototype | Web app on Vercel ([frontend/](frontend/)) + n8n workflow ([JSON](n8n/weekly_pulse_workflow.json)) + demo video |
 | Weekly product pulse | [outputs/weekly_pulse.md](outputs/weekly_pulse.md) |
 | Fee explainer | [outputs/fee_explainer.md](outputs/fee_explainer.md) |
 | Notes/Doc snippet | [docs/screenshots/](docs/screenshots/) |

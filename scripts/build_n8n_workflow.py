@@ -19,7 +19,19 @@ GEMINI_MODEL = "models/gemini-3.5-flash-lite"
 # ---------------------------------------------------------------- Code nodes (JS)
 
 PREPARE_JS = r"""
-// Parse the reviews CSV (handles quoted fields with commas / newlines)
+// Reviews sent by the web app (already filtered by time range / ratings) take priority
+const fromApp = $('Run from app (webhook)').isExecuted ? ($('Run from app (webhook)').first().json.body || {}) : {};
+if (Array.isArray(fromApp.reviews) && fromApp.reviews.length) {
+  const reviews = fromApp.reviews
+    .filter(r => r && r.text)
+    .map((r, i) => ({ id: String(r.id || `r${i}`).slice(0, 8), rating: Number(r.rating) || null, date: String(r.date || ''), text: String(r.text) }));
+  const dates = reviews.map(r => r.date).filter(Boolean).sort();
+  return [{ json: { review_count: reviews.length, date_from: dates[0] || '', date_to: dates.at(-1) || '',
+    source: fromApp.source_label || 'web app', reviews,
+    reviews_block: reviews.map(r => `[${r.id}] (${r.rating ?? '?'}★, ${r.date}) ${r.text}`).join('\n') } }];
+}
+
+// Otherwise parse the reviews CSV from GitHub (handles quoted fields with commas / newlines)
 const csv = $input.first().json.data;
 function parseCSV(text) {
   const rows = []; let row = [], field = '', inQuotes = false;
@@ -106,10 +118,27 @@ const verified = quotes.filter(q => q.quote && q.quote.split(' ').length >= 5);
 if (verified.length < 3) problems.push(`only ${verified.length}/3 usable quotes`);
 if (!ins.fee_issue || !ins.fee_issue.category) problems.push('no fee_issue identified');
 
+// Real counts: assign each review to the theme whose keywords it matches most
+const themeKw = (ins.themes || []).map(t => (t.keywords || []).map(k => String(k).toLowerCase().trim()).filter(k => k.length > 2));
+const raw = prep.reviews.map(r => ({ rating: r.rating, low: ' ' + String(r.text).toLowerCase() + ' ' }));
+const stats = (ins.themes || []).map(() => ({ n: 0, ratingSum: 0, rated: 0 }));
+let matched = 0;
+for (const r of raw) {
+  let best = -1, bestHits = 0;
+  themeKw.forEach((kws, i) => { const hits = kws.filter(k => r.low.includes(k)).length; if (hits > bestHits) { bestHits = hits; best = i; } });
+  if (best >= 0) { matched++; stats[best].n++; if (r.rating) { stats[best].ratingSum += r.rating; stats[best].rated++; } }
+}
+const total = raw.length || 1;
+ins.themes = (ins.themes || []).map((t, i) => ({ ...t, review_count: stats[i].n,
+  share_pct: Math.round(stats[i].n / total * 100),
+  avg_rating: stats[i].rated ? Math.round(stats[i].ratingSum / stats[i].rated * 10) / 10 : null }));
+ins.theme_coverage = { matched, total: raw.length, matched_pct: Math.round(matched / total * 100) };
+if (ins.themes.some(t => !(t.keywords || []).length)) problems.push('some themes have no keywords');
+
 if (problems.length) throw new Error('Step 1 validation failed: ' + problems.join('; ') + '. Click "Execute workflow" again.');
 
 return [{ json: { ...ins, quotes: verified.slice(0, 3),
-  meta: { review_count: prep.review_count, date_from: prep.date_from, date_to: prep.date_to } } }];
+  meta: { review_count: prep.review_count, date_from: prep.date_from, date_to: prep.date_to, source: prep.source || 'GitHub CSV' } } }];
 """
 
 FEE_FACTS_JS = r"""
@@ -209,7 +238,15 @@ const approval_message =
   `PULSE WORD COUNT: ${words}/250\n\n` +
   `===== WEEKLY PULSE =====\n${plainPulse}\n\n===== FEE EXPLAINER =====\n${explainerText}`;
 
-return [{ json: { record, pulse_word_count: words, doc_text, email_subject, email_html, approval_message } }];
+// Payload for the web app (Respond to Webhook)
+const ui = {
+  meta: ins.meta, themes: ins.themes, theme_coverage: ins.theme_coverage, top_3_themes: ins.top_3_themes, quotes: ins.quotes,
+  fee_issue: ins.fee_issue, key_observation: ins.key_observation,
+  pulse, pulse_word_count: words,
+  explainer: { title: exp.title || f.topic, bullets, source_links: f.source_links, last_checked: f.last_checked },
+  email_subject, record,
+};
+return [{ json: { record, pulse_word_count: words, doc_text, email_subject, email_html, approval_message, ui } }];
 """
 
 CHECK_LEN_JS = r"""
@@ -227,6 +264,14 @@ const words = pulse.replace(/[*#>_`]/g, ' ').split(/\s+/).filter(Boolean).length
 return [{ json: { pulse, words } }];
 """
 
+SAVED_JS = r"""
+const cfg = $('Config').first().json;
+const decision = $('APPROVAL - wait for app').isExecuted ? ($('APPROVAL - wait for app').first().json.body || {}) : {};
+return [{ json: { status: 'saved', approver_name: decision.approver_name || null, draft_to: decision.draft_to || null, date: $('Assemble outputs').first().json.record.date,
+  doc_url: `https://docs.google.com/document/d/${cfg.doc_id}/edit`,
+  draft_id: $input.first().json.id || null } }];
+"""
+
 # ---------------------------------------------------------------- Prompts
 
 STEP1_PROMPT = """=You are a product analyst for Groww, an Indian stock and mutual fund investing app.
@@ -234,7 +279,7 @@ Below are {{ $json.review_count }} Google Play reviews from {{ $json.date_from }
 Each line is: [review_id] (rating, date) review text.
 
 Tasks:
-1. Cluster the reviews into AT MOST 5 themes. For each: name (max 5 words), description (1 sentence), review_count (approximate number of reviews), sentiment (negative / mixed / positive).
+1. Cluster the reviews into AT MOST 5 themes. For each: name (max 5 words), description (1 sentence), sentiment (negative / mixed / positive), and keywords: 6-12 lowercase words or short phrases that appear literally in reviews of that theme (e.g. "withdraw", "customer care", "brokerage"). Keywords are used to count matching reviews, so make them specific to the theme.
 2. Pick the top 3 themes by volume and severity of user pain.
 3. Pick exactly 3 user quotes, one per top theme. Each quote MUST be copied EXACTLY from one review: a contiguous piece of 10-25 words, same spelling and punctuation. Do not paraphrase, correct, translate or merge reviews. Include its review_id.
 4. Identify the single most recurring confusion about a fee or charge. category must be one of:
@@ -244,7 +289,7 @@ Tasks:
 5. key_observation: 1-2 sentences on what is going wrong or trending.
 
 Return ONLY valid JSON (no markdown fences, no commentary) in exactly this shape:
-{"themes":[{"name":"","description":"","review_count":0,"sentiment":""}],"top_3_themes":["","",""],"quotes":[{"theme":"","review_id":"","quote":""}],"fee_issue":{"category":"","name":"","user_confusion":"","mention_count":0,"evidence_review_ids":["",""]},"key_observation":""}
+{"themes":[{"name":"","description":"","sentiment":"","keywords":["",""]}],"top_3_themes":["","",""],"quotes":[{"theme":"","review_id":"","quote":""}],"fee_issue":{"category":"","name":"","user_confusion":"","mention_count":0,"evidence_review_ids":["",""]},"key_observation":""}
 
 REVIEWS:
 {{ $json.reviews_block }}"""
@@ -256,7 +301,7 @@ HARD LIMIT: 170-220 words in total (count them). Keep every line short. Use Mark
 **Weekly Product Pulse: Groww ({{ $json.meta.date_from }} to {{ $json.meta.date_to }}, {{ $json.meta.review_count }} reviews)**
 
 **Top themes**
-- 3 bullets: theme name, then a summary of max 12 words with its approximate review count.
+- 3 bullets: theme name, then a summary of max 12 words with its review count, share % and average rating (from the JSON).
 
 **What users are saying**
 - The 3 quotes copied exactly, in double quotes, each followed by (theme, rating★).
@@ -270,7 +315,7 @@ HARD LIMIT: 170-220 words in total (count them). Keep every line short. Use Mark
 No preamble or sign-off.
 
 INSIGHTS JSON:
-{{ JSON.stringify({ themes: $json.themes, top_3_themes: $json.top_3_themes, quotes: $json.quotes, fee_issue: $json.fee_issue, key_observation: $json.key_observation }) }}"""
+{{ JSON.stringify({ themes: $json.themes.map(t => ({ name: t.name, description: t.description, sentiment: t.sentiment, review_count: t.review_count, share_pct: t.share_pct, avg_rating: t.avg_rating })), top_3_themes: $json.top_3_themes, quotes: $json.quotes, fee_issue: $json.fee_issue, key_observation: $json.key_observation }) }}"""
 
 SHORTEN_PROMPT = """=The weekly pulse below is {{ $json.words }} words. Rewrite it to 180-220 words.
 Keep the same Markdown headings and structure, keep all 3 quotes exactly as written (same words, in double quotes), keep 3 themes and 3 action ideas. Shorten summaries and ideas instead.
@@ -321,6 +366,10 @@ nodes = [
     node("Run manually", "n8n-nodes-base.manualTrigger", 1, [0, 0], {}),
     node("Every Monday 09:00", "n8n-nodes-base.scheduleTrigger", 1.2, [0, 200],
          {"rule": {"interval": [{"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 9}]}}),
+    node("Run from app (webhook)", "n8n-nodes-base.webhook", 2, [0, 400], {
+        "httpMethod": "POST", "path": "weekly-pulse-run", "authentication": "headerAuth",
+        "responseMode": "responseNode", "options": {},
+    }, webhookId=str(uuid.uuid4())),
     node("Config", "n8n-nodes-base.set", 3.4, [220, 100], {
         "assignments": {"assignments": [
             {"id": str(uuid.uuid4()), "name": "csv_url", "value": CSV_URL, "type": "string"},
@@ -356,7 +405,28 @@ nodes = [
     code("Assemble outputs", ASSEMBLE_JS, [3420, 100]),
     node("Gemini Chat Model", "@n8n/n8n-nodes-langchain.lmChatGoogleGemini", 1, [2000, 400],
          {"modelName": GEMINI_MODEL, "options": {"temperature": 0.2, "maxOutputTokens": 4096}}),
-    node("APPROVAL - email me", "n8n-nodes-base.gmail", 2.1, [3640, 100], {
+    node("From app?", "n8n-nodes-base.if", 2.2, [3640, 100], {
+        "conditions": {
+            "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose", "version": 2},
+            "conditions": [{"id": str(uuid.uuid4()), "leftValue": "={{ $('Run from app (webhook)').isExecuted }}",
+                            "rightValue": True,
+                            "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
+            "combinator": "and",
+        },
+        "looseTypeValidation": True,
+        "options": {},
+    }),
+    node("Send results to app", "n8n-nodes-base.respondToWebhook", 1.1, [3860, -40], {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ...$json.ui, resume_url: $execution.resumeUrl, execution_id: $execution.id }) }}",
+        "options": {},
+    }),
+    node("APPROVAL - wait for app", "n8n-nodes-base.wait", 1.1, [4080, -40], {
+        "resume": "webhook", "httpMethod": "POST", "responseMode": "lastNode",
+        "limitWaitTime": True, "limitType": "afterTimeInterval", "resumeAmount": 2, "resumeUnit": "hours",
+        "options": {},
+    }, webhookId=str(uuid.uuid4())),
+    node("APPROVAL - email me", "n8n-nodes-base.gmail", 2.1, [3860, 240], {
         "operation": "sendAndWait",
         "sendTo": "={{ $('Config').first().json.approver_email }}",
         "subject": "=[Approval needed] {{ $json.email_subject }}",
@@ -366,10 +436,10 @@ nodes = [
                                        "disapproveLabel": "Reject"}},
         "options": {},
     }, webhookId=str(uuid.uuid4())),
-    node("Approved?", "n8n-nodes-base.if", 2.2, [3860, 100], {
+    node("Approved?", "n8n-nodes-base.if", 2.2, [4300, 100], {
         "conditions": {
             "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose", "version": 2},
-            "conditions": [{"id": str(uuid.uuid4()), "leftValue": "={{ $json.data.approved }}",
+            "conditions": [{"id": str(uuid.uuid4()), "leftValue": "={{ $json.data?.approved ?? $json.body?.approved ?? false }}",
                             "rightValue": True,
                             "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
             "combinator": "and",
@@ -377,24 +447,30 @@ nodes = [
         "looseTypeValidation": True,
         "options": {},
     }),
-    node("Append to Google Doc", "n8n-nodes-base.googleDocs", 2, [4080, 0], {
+    node("Append to Google Doc", "n8n-nodes-base.googleDocs", 2, [4520, 0], {
         "operation": "update",
         "documentURL": "={{ $('Config').first().json.doc_id }}",
-        "actionsUi": {"actionFields": [{"action": "insert", "text": A + ".doc_text }}"}]},
+        "actionsUi": {"actionFields": [{"action": "insert", "text": A + ".doc_text }}{{ $('APPROVAL - wait for app').isExecuted && $('APPROVAL - wait for app').first().json.body?.approver_name ? 'Approved by: ' + $('APPROVAL - wait for app').first().json.body.approver_name + ' on ' + $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm') + ' IST\\n' : '' }}"}]},
     }),
-    node("Create Gmail draft", "n8n-nodes-base.gmail", 2.1, [4300, 0], {
+    node("Create Gmail draft", "n8n-nodes-base.gmail", 2.1, [4740, 0], {
         "resource": "draft",
         "subject": A + ".email_subject }}",
         "emailType": "html",
         "message": A + ".email_html }}",
+        "options": {"sendTo": "={{ $('APPROVAL - wait for app').isExecuted ? ($('APPROVAL - wait for app').first().json.body?.draft_to || '') : '' }}"},
+    }),
+    code("Saved result", SAVED_JS, [4960, 0]),
+    node("Rejected - nothing saved", "n8n-nodes-base.set", 3.4, [4520, 220], {
+        "assignments": {"assignments": [
+            {"id": str(uuid.uuid4()), "name": "status", "value": "rejected", "type": "string"}]},
         "options": {},
     }),
-    node("Rejected - nothing saved", "n8n-nodes-base.noOp", 1, [4080, 220], {}),
     node("Sticky - how to run", "n8n-nodes-base.stickyNote", 1, [-40, -320], {
         "content": "## Weekly Product Pulse (Groww)\n1. Set **approver_email** in **Config**\n"
-                   "2. Select credentials on: Gemini Chat Model, APPROVAL, Append to Google Doc, Create Gmail draft\n"
-                   "3. Click **Execute workflow**, then open the approval email and click Approve\n\n"
-                   "**MCP approval gate** = the APPROVAL node. Nothing is written or drafted until you approve. Emails are never sent.",
+                   "2. Select credentials on: Run from app (Header Auth), Gemini Chat Model, APPROVAL - email me, Append to Google Doc, Create Gmail draft\n"
+                   "3. Publish the workflow (needed for the web app webhook)\n\n"
+                   "**Approval gate**: from the web app = APPROVAL - wait for app (Approve/Reject buttons). "
+                   "Manual or scheduled runs = APPROVAL - email me. Nothing is written or drafted until approved. Emails are never sent.",
         "height": 240, "width": 520,
     }),
 ]
@@ -407,6 +483,7 @@ def link(to, idx=0, kind="main"):
 connections = {
     "Run manually": {"main": [[link("Config")]]},
     "Every Monday 09:00": {"main": [[link("Config")]]},
+    "Run from app (webhook)": {"main": [[link("Config")]]},
     "Config": {"main": [[link("Fetch reviews CSV")]]},
     "Fetch reviews CSV": {"main": [[link("Prepare reviews")]]},
     "Prepare reviews": {"main": [[link("Step 1 - Themes & fee issue")]]},
@@ -419,10 +496,14 @@ connections = {
     "Shorten pulse": {"main": [[link("Final pulse")]]},
     "Final pulse": {"main": [[link("Step 3 - Fee explainer")]]},
     "Step 3 - Fee explainer": {"main": [[link("Assemble outputs")]]},
-    "Assemble outputs": {"main": [[link("APPROVAL - email me")]]},
+    "Assemble outputs": {"main": [[link("From app?")]]},
+    "From app?": {"main": [[link("Send results to app")], [link("APPROVAL - email me")]]},
+    "Send results to app": {"main": [[link("APPROVAL - wait for app")]]},
+    "APPROVAL - wait for app": {"main": [[link("Approved?")]]},
     "APPROVAL - email me": {"main": [[link("Approved?")]]},
     "Approved?": {"main": [[link("Append to Google Doc")], [link("Rejected - nothing saved")]]},
     "Append to Google Doc": {"main": [[link("Create Gmail draft")]]},
+    "Create Gmail draft": {"main": [[link("Saved result")]]},
     "Gemini Chat Model": {"ai_languageModel": [[
         link("Step 1 - Themes & fee issue", kind="ai_languageModel"),
         link("Step 2 - Weekly pulse", kind="ai_languageModel"),
