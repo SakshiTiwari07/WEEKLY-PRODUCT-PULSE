@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "@/components/Markdown";
-import { FeePanel, Sparkline, StarSplit, ThemeMap, WeeklyRating, WeeklyVolume } from "@/components/Charts";
+import { FeePanel, StarSplit, ThemeMap, WeeklyRating, WeeklyVolume } from "@/components/Charts";
 import type { DecisionResult, PulseResult } from "@/lib/types";
 import {
   DATASET_URL, MAX_REVIEWS, RATING_LABEL, SAMPLE_URL, avgRating, feeBreakdown, filterReviews, fmtDate, starSplit, toReviews, weekly,
@@ -238,9 +238,6 @@ function Login({ onDone }: { onDone: () => void }) {
 function HomeStep({ collected, onCollected, onSample, onUpload }: { collected: ParsedReviews | null; onCollected: () => void; onSample: () => void; onUpload: () => void }) {
   const all = useMemo(() => collected?.reviews ?? [], [collected]);
   const twelve = useMemo(() => filterReviews(all, 12, "all"), [all]);
-  const avg = avgRating(twelve);
-  const fees = useMemo(() => feeBreakdown(twelve), [twelve]);
-  const split = useMemo(() => starSplit(twelve), [twelve]);
   return (
     <>
       <section className="hero">
@@ -255,7 +252,7 @@ function HomeStep({ collected, onCollected, onSample, onUpload }: { collected: P
           <div className="starts">
             <button className="start primary" onClick={onCollected} disabled={!collected}>
               <span className="start-ico" aria-hidden>▶</span>
-              <span><b>Analyse Groww reviews</b><small>{collected ? `${twelve.length.toLocaleString("en-IN")} Play Store reviews · last 12 weeks` : "Loading reviews…"}</small></span>
+              <span><b>Analyse Groww reviews</b><small>{collected ? `${twelve.length.toLocaleString("en-IN")} Play Store reviews from the last 12 weeks` : "Loading reviews…"}</small></span>
             </button>
             <button className="start" onClick={onSample}>
               <span className="start-ico" aria-hidden>◎</span>
@@ -265,18 +262,6 @@ function HomeStep({ collected, onCollected, onSample, onUpload }: { collected: P
               <span className="start-ico" aria-hidden>⇪</span>
               <span><b>Upload your own CSV</b><small>Any export with a review text column</small></span>
             </button>
-          </div>
-        </div>
-        <div className="hero-side">
-          <div className="card mini">
-            <div className="eyebrow">Average rating · 12 weeks <Info text="Mean star rating of all collected Groww reviews in the last 12 weeks." /></div>
-            <div className="big">{avg ?? "–"}<span className="star">★</span></div>
-            <div className="muted small">{split.happy}% happy (4–5★) · {split.unhappy}% unhappy (1–2★)</div>
-          </div>
-          <div className="card mini">
-            <div className="eyebrow">Most-mentioned charge <Info text="Reviews that mention a fee or charge, grouped by type. The biggest group is shown." /></div>
-            <div className="big warm-text">{fees[0]?.n ?? "–"}</div>
-            <div className="muted small">reviews mention: {fees[0]?.label ?? "charges"}</div>
           </div>
         </div>
       </section>
@@ -296,7 +281,7 @@ function HomeStep({ collected, onCollected, onSample, onUpload }: { collected: P
       <h2 className="h small" style={{ marginTop: 32 }}>Common questions</h2>
       <div className="faq">
         {[
-          ["Will anything be sent automatically?", "No. Approving saves an entry to the team's Google Doc and creates a Gmail draft. You open the draft and send it yourself, if you want to."],
+          ["Will anything be sent automatically?", "No. Approving saves an entry to the team's Google Doc and creates a draft in your own Gmail Drafts folder. If you add an address, it is only filled into the draft's To line. Nobody receives anything unless you open the draft and press Send."],
           ["Are the quotes real?", "Yes. Every quote is checked against the original review text. If the AI rewords one, it's replaced with the user's exact words."],
           ["Where do the fee facts come from?", "Only from Groww's official pricing page, checked on the date shown as \"Last checked\". The AI is not allowed to add any other numbers or claims."],
           ["What CSV can I upload?", "Any CSV with a column of review text (named review_text, content, review or text). Rating and date columns are optional but unlock the star and weekly charts. Download the sample CSV to see the format."],
@@ -508,90 +493,87 @@ function InsightsStep(p: {
       </div>
 
       <div className="tiles">
-        <div className="card tile">
-          <div className="tile-top"><b>{p.reviews.length.toLocaleString("en-IN")}</b><Sparkline values={weeks.map((w) => w.n)} /></div>
-          <span>reviews analysed <Info text="The reviews you selected on the Load step. The small line shows reviews per week." /></span>
-        </div>
+        <div className="card tile"><b>{p.reviews.length.toLocaleString("en-IN")}</b><span>reviews analysed</span></div>
         <div className="card tile"><b>{avg ?? "–"}<span className="star">★</span></b><span>average rating</span></div>
-        <div className="card tile">
-          <b>{r?.theme_coverage ? `${r.theme_coverage.matched_pct}%` : "…"}</b>
-          <span>fit a theme <Info text="Share of reviews that match at least one theme's keywords. Short reviews like 'good app' usually don't fit any theme." /></span>
-        </div>
-        <div className="card tile"><b className="warm-text">{fee?.n ?? 0}</b><span>reviews mention: {fee?.label ?? "charges"}</span></div>
+        <div className="card tile"><b className="warm-text">{fee?.n ?? 0}</b><span>mention fees or charges</span></div>
       </div>
 
-      <div className="grid two">
-        <section className="card">
-          <h3>Themes <Info text="The AI groups reviews into up to 5 themes and names keywords for each. We then count how many reviews actually match, so these numbers are real counts, not estimates." /></h3>
-          <p className="sub">Real review counts · share · average rating · top 3 ranked</p>
+      <section className="block">
+        <h2 className="block-title">1. Top themes</h2>
+        <p className="block-sub">What reviews are about, with real counts. The top 3 are ranked.</p>
+        <div className="card">
           {r ? (
             <>
               <ThemeMap themes={r.themes} top3={r.top_3_themes} />
-              {r.theme_coverage && <p className="note">{(r.theme_coverage.total - r.theme_coverage.matched).toLocaleString("en-IN")} short or general reviews didn&apos;t fit a theme. Hover a theme to see its keywords.</p>}
+              {r.theme_coverage && (
+                <p className="note">{r.theme_coverage.matched_pct}% of reviews fit one of these themes. Short reviews like &ldquo;good app&rdquo; usually don&apos;t.</p>
+              )}
             </>
           ) : <Pending running={p.running} elapsed={p.elapsed} what="Grouping reviews into themes" />}
-        </section>
-        <section className="card">
-          <h3>Star ratings</h3>
-          <p className="sub">{hasRatings ? `How ${split.rated.toLocaleString("en-IN")} reviews rate the app` : "No rating column in this data"}</p>
-          {hasRatings && (
-            <>
-              <StarSplit counts={split.counts} total={split.rated} />
-              <div className="chips" style={{ marginTop: 14 }}>
-                <span className="chip ok">{split.happy}% happy (4–5★)</span>
-                <span className="chip over">{split.unhappy}% unhappy (1–2★)</span>
-              </div>
-            </>
-          )}
-        </section>
-      </div>
+        </div>
+      </section>
 
-      {weeks.length > 1 && (
-        <section className="card" style={{ marginTop: 16 }}>
-          <h3>Week by week</h3>
-          <p className="sub">Is the volume or the mood changing? Hover a week for its number.</p>
+      <section className="block">
+        <h2 className="block-title">2. What users say, in their own words</h2>
+        <p className="block-sub">Three quotes, checked word for word against the original reviews.</p>
+        {r ? (
+          <div className="quotes3">
+            {r.quotes.map((q) => (
+              <figure key={q.review_id + q.quote.slice(0, 8)} className="card qcard">
+                <blockquote>&ldquo;{q.quote}&rdquo;</blockquote>
+                <figcaption>
+                  <span className="tag">{q.theme}</span>
+                  <span className="muted small">{q.rating ? `${q.rating}★` : ""}{q.date ? ` · ${fmtDate(q.date)}` : ""}</span>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : <div className="card"><Pending running={p.running} elapsed={p.elapsed} what="Choosing and checking quotes" /></div>}
+      </section>
+
+      <section className="block">
+        <h2 className="block-title">3. The charge users find most confusing</h2>
+        <p className="block-sub">Reviews that mention each type of charge. The top one is explained on the next step.</p>
+        <div className="card">
+          {r && (
+            <div className="callout" style={{ marginTop: 0, marginBottom: 24 }}>
+              <span className="k">What users misunderstand</span>
+              <b>{r.fee_issue.name}.</b> {r.fee_issue.user_confusion}
+            </div>
+          )}
+          <FeePanel rows={fees} selectedKey={feeKey} />
+        </div>
+      </section>
+
+      {(hasRatings || weeks.length > 1) && (
+        <section className="block">
+          <h2 className="block-title">4. Ratings and trend</h2>
+          <p className="block-sub">How people rate the app, and whether that is changing week to week.</p>
           <div className="grid two">
-            <figure className="fig"><figcaption>Reviews per week</figcaption><WeeklyVolume weeks={weeks} /></figure>
-            {hasRatings && <figure className="fig"><figcaption>Average rating per week</figcaption><WeeklyRating weeks={weeks} /></figure>}
+            {hasRatings && (
+              <div className="card span-2">
+                <h3>Star ratings</h3>
+                <p className="sub">{split.happy}% happy (4–5★) · {split.unhappy}% unhappy (1–2★)</p>
+                <StarSplit counts={split.counts} total={split.rated} />
+              </div>
+            )}
+            {weeks.length > 1 && (
+              <div className="card">
+                <h3>Reviews per week</h3>
+                <p className="sub">Hover a bar to see the number</p>
+                <WeeklyVolume weeks={weeks} />
+              </div>
+            )}
+            {hasRatings && weeks.length > 1 && (
+              <div className="card">
+                <h3>Average rating per week</h3>
+                <p className="sub">On a 1–5★ scale</p>
+                <WeeklyRating weeks={weeks} />
+              </div>
+            )}
           </div>
         </section>
       )}
-
-      <div className="section-title">
-        <div className="eyebrow">Voice of the user</div>
-        <h2 className="h small">3 real quotes, word for word <Info text="Each quote is checked against the original review. If the AI changed any words, the exact sentence from that review is used instead." /></h2>
-      </div>
-      {r ? (
-        <div className="quotes3">
-          {r.quotes.map((q) => (
-            <figure key={q.review_id + q.quote.slice(0, 8)} className="card qcard">
-              <span className="qmark" aria-hidden>“</span>
-              <blockquote>{q.quote}</blockquote>
-              <figcaption>
-                <span className="tag">{q.theme}</span>
-                <span className="muted small">{q.rating ? `${q.rating}★` : ""}{q.date ? ` · ${fmtDate(q.date)}` : ""}</span>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      ) : <div className="card"><Pending running={p.running} elapsed={p.elapsed} what="Choosing and checking quotes" /></div>}
-
-      <section className="card" style={{ marginTop: 16 }}>
-        <div className="row between">
-          <div>
-            <h3>The charge users find most confusing</h3>
-            <p className="sub">Reviews that mention each type of charge, and how many sound confused or upset</p>
-          </div>
-          {r && <span className="tag warm-tag">Explained on the next step</span>}
-        </div>
-        <FeePanel rows={fees} selectedKey={feeKey} />
-        {r && (
-          <div className="callout">
-            <span className="k">What users misunderstand</span>
-            <b>{r.fee_issue.name}.</b> {r.fee_issue.user_confusion}
-          </div>
-        )}
-      </section>
 
       <div className="foot-actions">
         <button className="btn ghost" onClick={p.onBack}>← Change reviews</button>
@@ -709,7 +691,7 @@ function ApproveStep({ result: r, decision, setDecision, onNewRun }: {
         <div>
           <div className="eyebrow">Step 4 of 4 · Approve</div>
           <h2 className="h">{done ? "Saved and drafted" : rejected ? "Nothing was saved" : "Ready to save? You decide."}</h2>
-          <p className="muted">Approving does two things below. The email is only drafted. You send it yourself, if you want to.</p>
+          <p className="muted">Approving does the two things below. Nothing is emailed to anyone.</p>
         </div>
       </div>
 
@@ -722,15 +704,13 @@ function ApproveStep({ result: r, decision, setDecision, onNewRun }: {
               <div>
                 <b>Save to the team&apos;s Google Doc log</b>
                 <p className="muted small">Adds today&apos;s date, top themes, the pulse, the fee issue, the explanation and its sources, and your name.</p>
-                <code className="tech">notes.append_entry</code>
               </div>
             </li>
             <li className={st(1)}>
               <span className="a-ico" aria-hidden>{ico(1)}</span>
               <div>
                 <b>Create a Gmail draft</b>
-                <p className="muted small">&ldquo;{r.email_subject}&rdquo;, with the pulse and the support snippet. It waits in Drafts and is never sent automatically.</p>
-                <code className="tech">gmail.create_draft</code>
+                <p className="muted small">Saved in <b>your</b> Gmail Drafts (the account connected to n8n), titled &ldquo;{r.email_subject}&rdquo;. It is never sent automatically.</p>
               </div>
             </li>
           </ol>
@@ -750,9 +730,9 @@ function ApproveStep({ result: r, decision, setDecision, onNewRun }: {
                 <small className="muted">Saved with the entry so the team knows who approved it.</small>
               </label>
               <label className="field">
-                <span>Send the draft to <em>(optional)</em></span>
+                <span>Who should the draft be addressed to? <em>(optional)</em></span>
                 <input type="email" value={draftTo} onChange={(e) => setDraftTo(e.target.value)} placeholder="team@company.com" autoComplete="email" />
-                <small className="muted">Pre-fills the &ldquo;To&rdquo; field of the draft. Leave empty to fill it in later.</small>
+                <small className="muted">The draft is always saved in <b>your</b> Gmail. This address is only filled into its &ldquo;To&rdquo; line. They receive nothing unless you open the draft and press Send.</small>
               </label>
               <div className="status-line" aria-live="polite">
                 {busy === "approve" ? "Saving to the Doc and creating the draft…" : busy === "reject" ? "Recording your decision…" : "Waiting for your decision · nothing has been saved yet"}
@@ -779,7 +759,7 @@ function ApproveStep({ result: r, decision, setDecision, onNewRun }: {
               <h3>{done ? "All done: 2 of 2 actions completed" : "Rejected: nothing was saved"}</h3>
               <p className="muted">
                 {done
-                  ? `Approved by ${decision.approver_name}. The entry is in the Google Doc, and your draft is waiting in Gmail${decision.draft_to ? ` (to ${decision.draft_to})` : ""}. Nothing has been sent.`
+                  ? `Approved by ${decision.approver_name}. The entry is in the Google Doc, and the draft is waiting in your Gmail Drafts${decision.draft_to ? `, addressed to ${decision.draft_to}` : ""}. Nothing has been sent.`
                   : `Rejected by ${decision.approver_name}. The Google Doc and Gmail were not touched.`}
               </p>
               <div className="row">

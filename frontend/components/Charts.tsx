@@ -56,7 +56,7 @@ export function StarSplit({ counts, total }: { counts: { star: number; n: number
 
 /* ------------------------------------------------------------------ Weekly: two separate charts (no dual axis) */
 type Week = { week: string; n: number; avg: number | null };
-const W = 520, H = 170, PAD = { l: 34, r: 10, t: 12, b: 26 };
+const W = 420, H = 220, PAD = { l: 40, r: 8, t: 18, b: 30 };
 
 function xScale(i: number, count: number) {
   const inner = W - PAD.l - PAD.r;
