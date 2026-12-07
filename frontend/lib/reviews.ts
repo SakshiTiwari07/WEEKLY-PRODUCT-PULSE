@@ -3,6 +3,8 @@
 
 export type Review = { id: string; date: string; rating: number | null; text: string; thumbs: number };
 
+export const SAMPLE_URL = "/sample-reviews.csv";
+
 export const DATASET_URL =
   process.env.NEXT_PUBLIC_DATASET_URL ||
   "https://raw.githubusercontent.com/SakshiTiwari07/WEEKLY-PRODUCT-PULSE/main/data/reviews_clean.csv";
@@ -35,17 +37,25 @@ const COLS = {
   thumbs: /^(thumbs_?up(_?count)?|likes|helpful)$/i,
 };
 
-export type ParsedReviews = { reviews: Review[]; hasDates: boolean; hasRatings: boolean; columns: string[] };
+export type ParsedReviews = {
+  reviews: Review[];
+  hasDates: boolean;
+  hasRatings: boolean;
+  columns: string[];
+  detected: { text: string; rating: string | null; date: string | null };
+  skipped: number;
+};
 
 export function toReviews(csvText: string): ParsedReviews {
   const [header = [], ...rows] = parseCSV(csvText);
   const find = (re: RegExp) => header.findIndex((h) => re.test(h.trim()));
   const ti = find(COLS.text), ri = find(COLS.rating), di = find(COLS.date), ii = find(COLS.id), ui = find(COLS.thumbs);
-  if (ti < 0) throw new Error(`No review text column found. Expected one of: review_text, content, review, text. Columns: ${header.join(", ")}`);
+  if (ti < 0) throw new Error(`We couldn't find a review text column. Name it "review_text", "content", "review" or "text". Your columns: ${header.join(", ") || "(none)"}.`);
   const reviews: Review[] = [];
+  let skipped = 0;
   rows.forEach((r, n) => {
     const text = (r[ti] || "").replace(/\s+/g, " ").trim();
-    if (text.split(" ").length < 3) return;
+    if (text.split(" ").length < 3) { skipped++; return; }
     const rating = ri >= 0 ? Math.round(Number(r[ri])) : NaN;
     let date = "";
     if (di >= 0 && r[di]) { const t = Date.parse(r[di]); if (!Number.isNaN(t)) date = new Date(t).toISOString().slice(0, 10); }
@@ -57,7 +67,14 @@ export function toReviews(csvText: string): ParsedReviews {
       thumbs: ui >= 0 ? Number(r[ui]) || 0 : 0,
     });
   });
-  return { reviews, hasDates: reviews.some((r) => r.date), hasRatings: reviews.some((r) => r.rating), columns: header };
+  return {
+    reviews,
+    hasDates: reviews.some((r) => r.date),
+    hasRatings: reviews.some((r) => r.rating),
+    columns: header,
+    detected: { text: header[ti], rating: ri >= 0 ? header[ri] : null, date: di >= 0 ? header[di] : null },
+    skipped,
+  };
 }
 
 export type RatingFilter = "all" | "low" | "mid" | "high";

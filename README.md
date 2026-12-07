@@ -81,7 +81,7 @@ A Next.js app in [frontend/](frontend/), deployed on Vercel. It talks to the n8n
 
 | Step | What you see |
 |---|---|
-| **Load** | Collected reviews (from this repo) or **upload your own CSV** (columns are detected automatically). Time range: 4, 8 or 12 weeks. Ratings: all, 1–2★, 3★ or 4–5★ |
+| **Load** | Three sources: collected Groww reviews (from this repo), a **sample CSV** (200 reviews; downloadable as a format template), or **upload your own CSV** by drag and drop (columns are detected and previewed). Time range: 4, 8 or 12 weeks. Ratings: all, 1–2★, 3★ or 4–5★ |
 | **Insights** | KPI tiles; a **theme map** with real review counts, share and average ★ for each theme; star split; reviews per week and rating per week; 3 verified quotes; a **fee-confusion panel** with mention counts per charge type and the most upset reviews |
 | **Pulse** | The weekly pulse with a live word count (out of 250) and the fee explainer (bullets, official links, last-checked date), each with a **Copy** button |
 | **Approve** | The two actions (`notes.append_entry` → Google Doc, `gmail.create_draft` → Gmail), **your name (required)**, an optional **draft to** address, and a preview of the exact JSON that will be saved. Then **Approve & run actions** or **Reject** |
