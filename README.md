@@ -42,7 +42,13 @@ In the **`APPROVAL - email me`** node (Gmail *Send and Wait for Response*, doubl
 - The two tool actions, **Append to Google Doc** and **Create Gmail draft**, run only on the *Approved* branch of the `Approved?` IF node.
 - The email is created as a **draft only**. Nothing is sent automatically.
 
-The appended Doc entry contains a readable version plus this JSON record:
+Each approved run appends a **formatted** entry to the end of the Google Doc (Docs API `batchUpdate`, using the Google Docs OAuth2 credential):
+
+- **Heading 1:** Weekly Product Pulse — date, then a grey line showing review count, date range, source and who approved it
+- **At a glance:** top 3 themes with counts, the fee issue and the pulse length
+- **Weekly pulse:** sub-headings, bullet lists and numbered action ideas
+- **Fee issue identified** and **Fee explainer:** bullets, linked official sources, Last checked
+- **Log record (JSON):** in a monospace font, with these fields:
 
 ```json
 { "date", "top_themes", "weekly_pulse", "identified_fee_issue", "explanation_bullets", "source_links" }

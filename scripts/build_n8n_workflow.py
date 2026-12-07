@@ -264,6 +264,115 @@ const words = pulse.replace(/[*#>_`]/g, ' ').split(/\s+/).filter(Boolean).length
 return [{ json: { pulse, words } }];
 """
 
+BUILD_DOC_JS = r"""
+// Build one formatted Google Doc entry (Docs API batchUpdate requests), appended at the end of the doc.
+const a = $('Assemble outputs').first().json;
+const rec = a.record, ui = a.ui, meta = ui.meta || {};
+const fromApp = $('APPROVAL - wait for app').isExecuted;
+const decision = fromApp ? ($('APPROVAL - wait for app').first().json.body || {}) : {};
+const approver = decision.approver_name || (fromApp ? 'web app' : 'email approval');
+const when = $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm') + ' IST';
+
+const content = ($input.first().json.body || {}).content || [];
+const L = Math.max(1, (content.length ? content[content.length - 1].endIndex : 2) - 1); // before the doc's final newline
+
+let T = '';
+const paras = [], bold = [], italic = [], gray = [], small = [], mono = [], links = [], lists = [];
+let list = null;
+function closeList() { if (list) { lists.push(list); list = null; } }
+function para(text, o = {}) {
+  let plain = '';
+  const b = [];
+  if (o.raw) plain = text;
+  else text.split(/(\*\*[^*]+\*\*)/).forEach(seg => {
+    if (/^\*\*[^*]+\*\*$/.test(seg)) { const s0 = plain.length; plain += seg.slice(2, -2); b.push([s0, plain.length]); }
+    else plain += seg;
+  });
+  plain = plain.replace(/\s+$/, '') || ' ';
+  const start = T.length + 1;
+  T += '\n' + plain;
+  const s = L + start, e = s + plain.length;
+  if (o.style) paras.push([s, e, o.style]);
+  b.forEach(([x, y]) => bold.push([s + x, s + y]));
+  if (o.bold) bold.push([s, e]);
+  if (o.boldUntil) bold.push([s, s + o.boldUntil]);
+  if (o.italic) italic.push([s, e]);
+  if (o.gray) gray.push([s, e]);
+  if (o.small) small.push([s, e]);
+  if (o.mono) mono.push([s, e]);
+  if (o.link) links.push([s, e, o.link]);
+  if (o.list) {
+    if (!list || list.preset !== o.list) { closeList(); list = { preset: o.list, s, e }; } else list.e = e;
+  } else closeList();
+}
+const BUL = 'BULLET_DISC_CIRCLE_SQUARE', NUM = 'NUMBERED_DECIMAL_ALPHA_ROMAN';
+
+// ---- 1. Title + meta
+para(`Weekly Product Pulse — ${rec.date}`, { style: 'HEADING_1' });
+para(`${meta.review_count ?? '?'} reviews · ${meta.date_from ?? ''} to ${meta.date_to ?? ''} · Source: ${meta.source ?? 'Google Play'} · Approved by ${approver} on ${when}`, { italic: true, gray: true, small: true, raw: true });
+
+// ---- 2. At a glance
+para('At a glance', { style: 'HEADING_2' });
+const byName = n => (ui.themes || []).find(t => t.name.toLowerCase() === String(n).toLowerCase()) || {};
+(rec.top_themes || []).forEach(n => {
+  const t = byName(n);
+  const stats = t.review_count != null ? ` — ${t.review_count} reviews (${t.share_pct}%), avg ${t.avg_rating ?? '–'}★` : '';
+  para(`**${n}**${stats}`, { list: NUM });
+});
+const feeName = String(rec.identified_fee_issue).split(':')[0];
+para(`Fee issue: **${feeName}**`, { list: BUL });
+para(`Pulse length: ${ui.pulse_word_count ?? '?'} / 250 words`, { list: BUL });
+
+// ---- 3. Weekly pulse (markdown -> doc structure)
+para('Weekly pulse', { style: 'HEADING_2' });
+for (const raw of String(rec.weekly_pulse).split('\n')) {
+  const line = raw.trim().replace(/^>\s*/, '');
+  if (!line) continue;
+  let m;
+  if ((m = line.match(/^#{1,6}\s+(.*)$/)) || (m = line.match(/^\*\*([^*]+)\*\*:?$/))) para(m[1].replace(/\*\*/g, '').replace(/:$/, ''), { style: 'HEADING_3' });
+  else if ((m = line.match(/^[-*•]\s+(.*)$/))) para(m[1], { list: BUL });
+  else if ((m = line.match(/^\d+[.)]\s+(.*)$/))) para(m[1], { list: NUM });
+  else para(line);
+}
+
+// ---- 4. Fee issue + explainer
+para('Fee issue identified', { style: 'HEADING_2' });
+para(rec.identified_fee_issue, { raw: true, boldUntil: feeName.length });
+para('Fee explainer (customer support snippet)', { style: 'HEADING_2' });
+para(ui.explainer?.title || 'How charges work', { bold: true, raw: true });
+(rec.explanation_bullets || []).forEach(b => para(b, { list: BUL, raw: true }));
+para('Official sources', { bold: true, raw: true });
+(rec.source_links || []).forEach(u => para(u, { list: BUL, link: u, raw: true }));
+para(`Last checked: ${ui.explainer?.last_checked ?? ''}`, { italic: true, gray: true, raw: true });
+
+// ---- 5. Log record (JSON)
+para('Log record (JSON)', { style: 'HEADING_2' });
+para(JSON.stringify(rec, null, 2), { mono: true, small: true, gray: true, raw: true });
+para(' ');
+closeList();
+
+// ---- requests
+const R = (s, e) => ({ startIndex: s, endIndex: e });
+const all = R(L, L + T.length), ours = R(L + 1, L + T.length);
+const requests = [
+  { insertText: { location: { index: L }, text: T } },
+  { deleteParagraphBullets: { range: ours } },
+  { updateParagraphStyle: { range: ours, paragraphStyle: { namedStyleType: 'NORMAL_TEXT', indentStart: { magnitude: 0, unit: 'PT' }, indentFirstLine: { magnitude: 0, unit: 'PT' } }, fields: 'namedStyleType,indentStart,indentFirstLine' } },
+  { updateTextStyle: { range: all, textStyle: {}, fields: 'bold,italic,underline,weightedFontFamily,fontSize,foregroundColor,link' } },
+];
+paras.forEach(([s, e, st]) => requests.push({ updateParagraphStyle: { range: R(s, e), paragraphStyle: { namedStyleType: st }, fields: 'namedStyleType' } }));
+lists.forEach(l => requests.push({ createParagraphBullets: { range: R(l.s, l.e), bulletPreset: l.preset } }));
+const ts = (arr, textStyle, fields) => arr.forEach(([s, e]) => { if (e > s) requests.push({ updateTextStyle: { range: R(s, e), textStyle, fields } }); });
+ts(bold, { bold: true }, 'bold');
+ts(italic, { italic: true }, 'italic');
+ts(gray, { foregroundColor: { color: { rgbColor: { red: 0.4, green: 0.4, blue: 0.4 } } } }, 'foregroundColor');
+ts(small, { fontSize: { magnitude: 9, unit: 'PT' } }, 'fontSize');
+ts(mono, { weightedFontFamily: { fontFamily: 'Roboto Mono' } }, 'weightedFontFamily');
+links.forEach(([s, e, url]) => requests.push({ updateTextStyle: { range: R(s, e), textStyle: { link: { url } }, fields: 'link' } }));
+
+return [{ json: { requests } }];
+"""
+
 SAVED_JS = r"""
 const cfg = $('Config').first().json;
 const decision = $('APPROVAL - wait for app').isExecuted ? ($('APPROVAL - wait for app').first().json.body || {}) : {};
@@ -447,19 +556,29 @@ nodes = [
         "looseTypeValidation": True,
         "options": {},
     }),
-    node("Append to Google Doc", "n8n-nodes-base.googleDocs", 2, [4520, 0], {
-        "operation": "update",
-        "documentURL": "={{ $('Config').first().json.doc_id }}",
-        "actionsUi": {"actionFields": [{"action": "insert", "text": A + ".doc_text }}{{ $('APPROVAL - wait for app').isExecuted && $('APPROVAL - wait for app').first().json.body?.approver_name ? 'Approved by: ' + $('APPROVAL - wait for app').first().json.body.approver_name + ' on ' + $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm') + ' IST\\n' : '' }}"}]},
+    node("Read Doc end", "n8n-nodes-base.httpRequest", 4.2, [4520, 0], {
+        "url": "=https://docs.googleapis.com/v1/documents/{{ $('Config').first().json.doc_id }}",
+        "authentication": "predefinedCredentialType", "nodeCredentialType": "googleDocsOAuth2Api",
+        "sendQuery": True, "queryParameters": {"parameters": [{"name": "fields", "value": "body/content/endIndex"}]},
+        "options": {},
     }),
-    node("Create Gmail draft", "n8n-nodes-base.gmail", 2.1, [4740, 0], {
+    code("Build Doc entry", BUILD_DOC_JS, [4740, 0]),
+    node("Append to Google Doc", "n8n-nodes-base.httpRequest", 4.2, [4960, 0], {
+        "method": "POST",
+        "url": "=https://docs.googleapis.com/v1/documents/{{ $('Config').first().json.doc_id }}:batchUpdate",
+        "authentication": "predefinedCredentialType", "nodeCredentialType": "googleDocsOAuth2Api",
+        "sendBody": True, "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ requests: $json.requests }) }}",
+        "options": {},
+    }),
+    node("Create Gmail draft", "n8n-nodes-base.gmail", 2.1, [5180, 0], {
         "resource": "draft",
         "subject": A + ".email_subject }}",
         "emailType": "html",
         "message": A + ".email_html }}",
         "options": {"sendTo": "={{ $('APPROVAL - wait for app').isExecuted ? ($('APPROVAL - wait for app').first().json.body?.draft_to || '') : '' }}"},
     }),
-    code("Saved result", SAVED_JS, [4960, 0]),
+    code("Saved result", SAVED_JS, [5400, 0]),
     node("Rejected - nothing saved", "n8n-nodes-base.set", 3.4, [4520, 220], {
         "assignments": {"assignments": [
             {"id": str(uuid.uuid4()), "name": "status", "value": "rejected", "type": "string"}]},
@@ -467,7 +586,7 @@ nodes = [
     }),
     node("Sticky - how to run", "n8n-nodes-base.stickyNote", 1, [-40, -320], {
         "content": "## Weekly Product Pulse (Groww)\n1. Set **approver_email** in **Config**\n"
-                   "2. Select credentials on: Run from app (Header Auth), Gemini Chat Model, APPROVAL - email me, Append to Google Doc, Create Gmail draft\n"
+                   "2. Select credentials on: Run from app (Header Auth), Gemini Chat Model, APPROVAL - email me, Read Doc end + Append to Google Doc (Google Docs OAuth2), Create Gmail draft\n"
                    "3. Publish the workflow (needed for the web app webhook)\n\n"
                    "**Approval gate**: from the web app = APPROVAL - wait for app (Approve/Reject buttons). "
                    "Manual or scheduled runs = APPROVAL - email me. Nothing is written or drafted until approved. Emails are never sent.",
@@ -501,7 +620,9 @@ connections = {
     "Send results to app": {"main": [[link("APPROVAL - wait for app")]]},
     "APPROVAL - wait for app": {"main": [[link("Approved?")]]},
     "APPROVAL - email me": {"main": [[link("Approved?")]]},
-    "Approved?": {"main": [[link("Append to Google Doc")], [link("Rejected - nothing saved")]]},
+    "Approved?": {"main": [[link("Read Doc end")], [link("Rejected - nothing saved")]]},
+    "Read Doc end": {"main": [[link("Build Doc entry")]]},
+    "Build Doc entry": {"main": [[link("Append to Google Doc")]]},
     "Append to Google Doc": {"main": [[link("Create Gmail draft")]]},
     "Create Gmail draft": {"main": [[link("Saved result")]]},
     "Gemini Chat Model": {"ai_languageModel": [[

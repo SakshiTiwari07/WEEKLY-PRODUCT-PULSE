@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {},
-      "id": "310cbf4d-d041-4f66-9a12-b0ef9ad9d526",
+      "id": "96cad3af-4669-41db-962c-54d374faa818",
       "name": "Run manually",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
@@ -26,7 +26,7 @@
           ]
         }
       },
-      "id": "3ca7efde-23ec-46dc-b279-ca4f35f6b684",
+      "id": "1bf2491c-bba0-4baf-8c83-997ce7bca128",
       "name": "Every Monday 09:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -43,7 +43,7 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "id": "20e41fb0-4a3b-4587-8e53-f25b3d806f28",
+      "id": "8d60244f-bbce-4f8a-b0b3-ebc7f791231f",
       "name": "Run from app (webhook)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -51,26 +51,26 @@
         0,
         400
       ],
-      "webhookId": "f2d1b64a-24d0-4ee5-b138-22a809614ba7"
+      "webhookId": "bb7af22e-f421-4920-b3ca-eca8923bd9eb"
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "ae61f82d-3d82-43e9-807c-d138ef4411ff",
+              "id": "34fb0a7d-a3e7-480e-90b1-682fabe3bdee",
               "name": "csv_url",
               "value": "https://raw.githubusercontent.com/SakshiTiwari07/WEEKLY-PRODUCT-PULSE/main/data/reviews_n8n.csv",
               "type": "string"
             },
             {
-              "id": "3049f197-b978-4ee6-af5c-af1a88f9da17",
+              "id": "2b35c0ee-541a-49f6-9cc6-af35805615cf",
               "name": "doc_id",
               "value": "1mrUAs2mJ8AjJq1i5ZiTM3nRJw1c0m2b3zawX-tg5om8",
               "type": "string"
             },
             {
-              "id": "5a26138d-577c-44fe-a0cc-8a24a9ecd1e0",
+              "id": "c26bff0b-24e2-4aee-a101-c320825972f3",
               "name": "approver_email",
               "value": "PASTE_YOUR_EMAIL_HERE",
               "type": "string"
@@ -79,7 +79,7 @@
         },
         "options": {}
       },
-      "id": "23e3c1ae-f90b-44f8-9f42-316621ceaa7f",
+      "id": "b97269b6-a3ad-4d6e-bd28-67d53148cc3c",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -100,7 +100,7 @@
           }
         }
       },
-      "id": "029a68c4-ae87-4cf4-97eb-e2f7868a5280",
+      "id": "3884752d-19c0-4c37-931e-af1e4093566f",
       "name": "Fetch reviews CSV",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -113,7 +113,7 @@
       "parameters": {
         "jsCode": "// Reviews sent by the web app (already filtered by time range / ratings) take priority\nconst fromApp = $('Run from app (webhook)').isExecuted ? ($('Run from app (webhook)').first().json.body || {}) : {};\nif (Array.isArray(fromApp.reviews) && fromApp.reviews.length) {\n  const reviews = fromApp.reviews\n    .filter(r => r && r.text)\n    .map((r, i) => ({ id: String(r.id || `r${i}`).slice(0, 8), rating: Number(r.rating) || null, date: String(r.date || ''), text: String(r.text) }));\n  const dates = reviews.map(r => r.date).filter(Boolean).sort();\n  return [{ json: { review_count: reviews.length, date_from: dates[0] || '', date_to: dates.at(-1) || '',\n    source: fromApp.source_label || 'web app', reviews,\n    reviews_block: reviews.map(r => `[${r.id}] (${r.rating ?? '?'}★, ${r.date}) ${r.text}`).join('\\n') } }];\n}\n\n// Otherwise parse the reviews CSV from GitHub (handles quoted fields with commas / newlines)\nconst csv = $input.first().json.data;\nfunction parseCSV(text) {\n  const rows = []; let row = [], field = '', inQuotes = false;\n  for (let i = 0; i < text.length; i++) {\n    const c = text[i];\n    if (inQuotes) {\n      if (c === '\"') { if (text[i + 1] === '\"') { field += '\"'; i++; } else inQuotes = false; }\n      else field += c;\n    } else if (c === '\"') inQuotes = true;\n    else if (c === ',') { row.push(field); field = ''; }\n    else if (c === '\\n') { row.push(field); rows.push(row); row = []; field = ''; }\n    else if (c !== '\\r') field += c;\n  }\n  if (field.length || row.length) { row.push(field); rows.push(row); }\n  return rows;\n}\nconst [header, ...data] = parseCSV(csv);\nconst all = data\n  .filter(r => r.length === header.length)\n  .map(r => Object.fromEntries(header.map((h, i) => [h, r[i]])));\nif (!all.length) throw new Error('No reviews parsed from CSV. Check csv_url in the Config node.');\n\n// Keep the last 12 weeks relative to the newest review\nconst dateTo = all.map(r => r.date).sort().at(-1);\nconst cutoff = new Date(new Date(dateTo).getTime() - 84 * 864e5).toISOString().slice(0, 10);\nconst reviews = all\n  .filter(r => r.date >= cutoff)\n  .map(r => ({ id: r.review_id.slice(0, 8), rating: Number(r.rating), date: r.date, text: r.review_text }));\nconst dateFrom = reviews.map(r => r.date).sort()[0];\n\nconst reviews_block = reviews.map(r => `[${r.id}] (${r.rating}★, ${r.date}) ${r.text}`).join('\\n');\nreturn [{ json: { review_count: reviews.length, date_from: dateFrom, date_to: dateTo, reviews_block, reviews } }];"
       },
-      "id": "37fbf428-ca60-42ef-8549-391782dc0450",
+      "id": "aa75f3a5-272a-476a-b330-3d99209459eb",
       "name": "Prepare reviews",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -127,7 +127,7 @@
         "promptType": "define",
         "text": "=You are a product analyst for Groww, an Indian stock and mutual fund investing app.\nBelow are {{ $json.review_count }} Google Play reviews from {{ $json.date_from }} to {{ $json.date_to }}.\nEach line is: [review_id] (rating, date) review text.\n\nTasks:\n1. Cluster the reviews into AT MOST 5 themes. For each: name (max 5 words), description (1 sentence), sentiment (negative / mixed / positive), and keywords: 6-12 lowercase words or short phrases that appear literally in reviews of that theme (e.g. \"withdraw\", \"customer care\", \"brokerage\"). Keywords are used to count matching reviews, so make them specific to the theme.\n2. Pick the top 3 themes by volume and severity of user pain.\n3. Pick exactly 3 user quotes, one per top theme. Each quote MUST be copied EXACTLY from one review: a contiguous piece of 10-25 words, same spelling and punctuation. Do not paraphrase, correct, translate or merge reviews. Include its review_id.\n4. Identify the single most recurring confusion about a fee or charge. category must be one of:\n   \"sell_side_charges\" (DP charges / brokerage / statutory charges deducted when selling shares, amount credited lower than expected),\n   \"mtf_interest\", \"ddpi_fee\", \"auto_square_off_charge\", \"other\".\n   Give: name, user_confusion (1 sentence: what users misunderstand), mention_count (approx), evidence_review_ids (2 ids).\n5. key_observation: 1-2 sentences on what is going wrong or trending.\n\nReturn ONLY valid JSON (no markdown fences, no commentary) in exactly this shape:\n{\"themes\":[{\"name\":\"\",\"description\":\"\",\"sentiment\":\"\",\"keywords\":[\"\",\"\"]}],\"top_3_themes\":[\"\",\"\",\"\"],\"quotes\":[{\"theme\":\"\",\"review_id\":\"\",\"quote\":\"\"}],\"fee_issue\":{\"category\":\"\",\"name\":\"\",\"user_confusion\":\"\",\"mention_count\":0,\"evidence_review_ids\":[\"\",\"\"]},\"key_observation\":\"\"}\n\nREVIEWS:\n{{ $json.reviews_block }}"
       },
-      "id": "b4dbc405-59f5-4bad-980e-9202d756f493",
+      "id": "e2eba175-76d0-48d0-897e-ed7e53f9a751",
       "name": "Step 1 - Themes & fee issue",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
@@ -140,7 +140,7 @@
       "parameters": {
         "jsCode": "// Parse Step 1 JSON and check it against the rules + the real review text\nfunction parseJson(raw, step) {\n  const s = String(raw).replace(/```json|```/g, '');\n  const a = s.indexOf('{'), b = s.lastIndexOf('}');\n  try { return JSON.parse(s.slice(a, b + 1)); }\n  catch (e) { throw new Error(`${step} did not return valid JSON. Click \"Execute workflow\" again. Output started: ${String(raw).slice(0, 200)}`); }\n}\nconst ins = parseJson($input.first().json.text, 'Step 1 (themes)');\nconst prep = $('Prepare reviews').first().json;\n\nconst norm = s => String(s).toLowerCase().replace(/[^a-z0-9₹]+/g, ' ').trim();\nconst texts = prep.reviews.map(r => ({ ...r, t: norm(r.text) }));\nconst wordSet = s => new Set(norm(s).split(' ').filter(w => w.length > 2));\nconst overlap = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n; };\n\nconst problems = [];\nif (!Array.isArray(ins.themes) || ins.themes.length < 3 || ins.themes.length > 5)\n  problems.push(`expected 3-5 themes, got ${ins.themes?.length}`);\nif (!Array.isArray(ins.top_3_themes) || ins.top_3_themes.length !== 3)\n  problems.push('top_3_themes must have exactly 3 entries');\n\n// Verbatim excerpt (max 25 words) from a real review, closest to what the LLM quoted\nfunction excerpt(review, target) {\n  const sentences = review.text.split(/(?<=[.!?])\\s+/).filter(s => s.trim());\n  let best = sentences[0] || review.text, bestScore = -1;\n  for (const s of sentences) { const sc = overlap(target, wordSet(s)); if (sc > bestScore) { best = s; bestScore = sc; } }\n  const words = best.trim().split(/\\s+/);\n  if (words.length <= 25) return best.trim();\n  let start = 0, top = -1;\n  for (let i = 0; i + 25 <= words.length; i++) {\n    const sc = overlap(target, wordSet(words.slice(i, i + 25).join(' ')));\n    if (sc > top) { top = sc; start = i; }\n  }\n  return words.slice(start, start + 25).join(' ');\n}\n\n// 1) exact match (segments split on \"...\" allowed)  2) else repair from the cited / closest real review\nconst quotes = (ins.quotes || []).slice(0, 3).map(q => {\n  const parts = String(q.quote).split(/\\.{3}|…/).map(norm).filter(p => p.split(' ').length >= 3);\n  const exact = parts.length && texts.find(r => parts.every(p => r.t.includes(p)));\n  if (exact) return { ...q, review_id: exact.id, rating: exact.rating, date: exact.date, verified: 'exact' };\n  const target = wordSet(q.quote);\n  const cited = texts.find(r => r.id === String(q.review_id || '').slice(0, 8));\n  const src = cited || texts.reduce((a, r) => (overlap(target, wordSet(r.text)) > overlap(target, wordSet(a.text)) ? r : a), texts[0]);\n  return { theme: q.theme, quote: excerpt(src, target), review_id: src.id, rating: src.rating, date: src.date,\n           verified: 'repaired_from_review' };\n});\nconst verified = quotes.filter(q => q.quote && q.quote.split(' ').length >= 5);\nif (verified.length < 3) problems.push(`only ${verified.length}/3 usable quotes`);\nif (!ins.fee_issue || !ins.fee_issue.category) problems.push('no fee_issue identified');\n\n// Real counts: assign each review to the theme whose keywords it matches most\nconst themeKw = (ins.themes || []).map(t => (t.keywords || []).map(k => String(k).toLowerCase().trim()).filter(k => k.length > 2));\nconst raw = prep.reviews.map(r => ({ rating: r.rating, low: ' ' + String(r.text).toLowerCase() + ' ' }));\nconst stats = (ins.themes || []).map(() => ({ n: 0, ratingSum: 0, rated: 0 }));\nlet matched = 0;\nfor (const r of raw) {\n  let best = -1, bestHits = 0;\n  themeKw.forEach((kws, i) => { const hits = kws.filter(k => r.low.includes(k)).length; if (hits > bestHits) { bestHits = hits; best = i; } });\n  if (best >= 0) { matched++; stats[best].n++; if (r.rating) { stats[best].ratingSum += r.rating; stats[best].rated++; } }\n}\nconst total = raw.length || 1;\nins.themes = (ins.themes || []).map((t, i) => ({ ...t, review_count: stats[i].n,\n  share_pct: Math.round(stats[i].n / total * 100),\n  avg_rating: stats[i].rated ? Math.round(stats[i].ratingSum / stats[i].rated * 10) / 10 : null }));\nins.theme_coverage = { matched, total: raw.length, matched_pct: Math.round(matched / total * 100) };\nif (ins.themes.some(t => !(t.keywords || []).length)) problems.push('some themes have no keywords');\n\nif (problems.length) throw new Error('Step 1 validation failed: ' + problems.join('; ') + '. Click \"Execute workflow\" again.');\n\nreturn [{ json: { ...ins, quotes: verified.slice(0, 3),\n  meta: { review_count: prep.review_count, date_from: prep.date_from, date_to: prep.date_to, source: prep.source || 'GitHub CSV' } } }];"
       },
-      "id": "e6a24b5a-37f0-412d-a03f-ba8998bb4d3a",
+      "id": "db40466b-7ed6-4fe1-9ede-e6655e05c55c",
       "name": "Validate insights",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -153,7 +153,7 @@
       "parameters": {
         "jsCode": "// Approved, source-checked facts per fee category. The LLM may ONLY use these.\n// Source: https://groww.in/pricing (checked 2026-12-06). Update facts + last_checked when re-verified.\nconst LIBRARY = {\n  sell_side_charges: {\n    topic: 'Charges deducted when you sell shares (DP charges, brokerage and statutory charges)',\n    last_checked: '2026-12-06',\n    source_links: [\n      'https://groww.in/pricing',\n      'https://groww.in/calculators/brokerage-calculator',\n    ],\n    facts: [\n      'DP (depository participant) charges are levied per sell transaction of delivery shares; they are not listed for buy transactions.',\n      'DP charge components: depository charge of Rs 3.5 (Rs 3.25 for women account holders) plus Groww charge of Rs 16.5.',\n      'The Groww portion of the DP charge is Rs 0 when the debit value is below Rs 100.',\n      'Equity brokerage is Rs 20 or 0.1% per executed order, whichever is lower, with a minimum of Rs 5.',\n      'For equity delivery, STT is 0.1% on both buy and sell; stamp duty is 0.015% on buy.',\n      'Exchange transaction charges (NSE 0.00307%, BSE 0.00375%) and SEBI turnover charge (0.0001%) apply on buy and sell.',\n      '18% GST applies on brokerage, DP charges, exchange transaction charges and SEBI turnover charges.',\n      'Because these charges are fixed per order or per sell transaction, they form a larger share of small-value trades.',\n      'Groww provides a brokerage calculator to estimate total charges for a trade before placing it.',\n    ],\n  },\n};\n\nconst ins = $input.first().json;\nconst facts = LIBRARY[ins.fee_issue.category];\nif (!facts) throw new Error(`No approved facts for fee category \"${ins.fee_issue.category}\". Add it to the LIBRARY in this node (with official sources) and re-run.`);\nreturn [{ json: { ...ins, fee_facts: facts } }];"
       },
-      "id": "57ecdd00-071c-4e09-b2c5-e460b1420d5f",
+      "id": "4c9f74ed-639e-40fa-91b2-c1e11aedc99e",
       "name": "Fee facts library",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -167,7 +167,7 @@
         "promptType": "define",
         "text": "=Write the internal \"Weekly Product Pulse\" for Groww's product team using ONLY the insights JSON below.\n\nHARD LIMIT: 170-220 words in total (count them). Keep every line short. Use Markdown with exactly these sections and nothing else:\n\n**Weekly Product Pulse: Groww ({{ $json.meta.date_from }} to {{ $json.meta.date_to }}, {{ $json.meta.review_count }} reviews)**\n\n**Top themes**\n- 3 bullets: theme name, then a summary of max 12 words with its review count, share % and average rating (from the JSON).\n\n**What users are saying**\n- The 3 quotes copied exactly, in double quotes, each followed by (theme, rating★).\n\n**Key observation**\n- 1-2 sentences, max 35 words.\n\n**Action ideas**\n1. 3 numbered, specific ideas for the product team, max 18 words each (one must address the fee issue).\n\nNo preamble or sign-off.\n\nINSIGHTS JSON:\n{{ JSON.stringify({ themes: $json.themes.map(t => ({ name: t.name, description: t.description, sentiment: t.sentiment, review_count: t.review_count, share_pct: t.share_pct, avg_rating: t.avg_rating })), top_3_themes: $json.top_3_themes, quotes: $json.quotes, fee_issue: $json.fee_issue, key_observation: $json.key_observation }) }}"
       },
-      "id": "8ff14d72-1ed8-43db-8587-fa11c6bc975f",
+      "id": "763ed99c-f28a-46bc-a1a8-09a4a97cbbae",
       "name": "Step 2 - Weekly pulse",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
@@ -180,7 +180,7 @@
       "parameters": {
         "jsCode": "// Count pulse words; route to \"Shorten pulse\" if over 250\nconst pulse = String($input.first().json.text).replace(/```(markdown)?/g, '').trim();\nconst words = pulse.replace(/[*#>_`]/g, ' ').split(/\\s+/).filter(Boolean).length;\nreturn [{ json: { pulse, words, too_long: words > 250 } }];"
       },
-      "id": "2746347d-a468-4710-a2e9-5a97d49171d3",
+      "id": "250f1560-8bfe-4b7e-b494-650dd6448941",
       "name": "Check pulse length",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -200,7 +200,7 @@
           },
           "conditions": [
             {
-              "id": "bcf571b6-579f-4977-b861-d866d9739bad",
+              "id": "9e9b88ba-0f14-4aab-92f9-e59745ae3879",
               "leftValue": "={{ $json.too_long }}",
               "rightValue": true,
               "operator": {
@@ -215,7 +215,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "0e48d892-6b19-4084-8979-9c94f5bfa9f8",
+      "id": "1741bb9e-b906-4430-837b-4f5896b8f579",
       "name": "Over 250 words?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -229,7 +229,7 @@
         "promptType": "define",
         "text": "=The weekly pulse below is {{ $json.words }} words. Rewrite it to 180-220 words.\nKeep the same Markdown headings and structure, keep all 3 quotes exactly as written (same words, in double quotes), keep 3 themes and 3 action ideas. Shorten summaries and ideas instead.\nReturn only the rewritten pulse, no preamble.\n\nPULSE:\n{{ $json.pulse }}"
       },
-      "id": "d524cf95-2283-4b1a-a95c-a7920fd557d5",
+      "id": "f86d60f0-da11-49c2-94f6-f7a5e7c45030",
       "name": "Shorten pulse",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
@@ -242,7 +242,7 @@
       "parameters": {
         "jsCode": "// Arrives either straight from \"Check pulse length\" or from \"Shorten pulse\"\nconst j = $input.first().json;\nconst pulse = j.pulse !== undefined ? j.pulse : String(j.text).replace(/```(markdown)?/g, '').trim();\nconst words = pulse.replace(/[*#>_`]/g, ' ').split(/\\s+/).filter(Boolean).length;\nreturn [{ json: { pulse, words } }];"
       },
-      "id": "052e2731-3c1f-48d6-8818-da5d77bea9f7",
+      "id": "024d6af6-f12f-4052-a77c-c2e63e503520",
       "name": "Final pulse",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -256,7 +256,7 @@
         "promptType": "define",
         "text": "=Write a customer-facing explainer for a support team snippet.\n\nTopic: {{ $('Fee facts library').first().json.fee_facts.topic }}\nWhat users are confused about (from reviews): {{ $('Fee facts library').first().json.fee_issue.user_confusion }}\n\nRules:\n- Use ONLY the APPROVED FACTS below. Do not add any number, rule, claim or source that is not in them.\n- Neutral, facts-only tone. No marketing, no apology, no opinion, no investment advice, no recommendation.\n- Every bullet must restate one or more APPROVED FACTS in plain English. Nothing else.\n- Do NOT explain why charges exist, do NOT say whether fees are or are not \"hidden\", do NOT say what can or cannot be shown in the app, do NOT defend or criticise Groww.\n- 4 to 6 bullet points. Each bullet is one sentence of at most 30 words, for a retail investor.\n- The first bullet should state which charges apply when shares are sold (this is what users are confused about).\n\nReturn ONLY valid JSON (no markdown fences): {\"title\":\"\",\"bullets\":[\"\",\"\"]}\n\nAPPROVED FACTS:\n{{ $('Fee facts library').first().json.fee_facts.facts.map(f => '- ' + f).join('\\n') }}"
       },
-      "id": "d1db1dcc-906f-47ff-9201-5f4118de1d0f",
+      "id": "fcb36166-c999-49ec-8aa8-ddbdb21584f1",
       "name": "Step 3 - Fee explainer",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
@@ -269,7 +269,7 @@
       "parameters": {
         "jsCode": "function parseJson(raw, step) {\n  const s = String(raw).replace(/```json|```/g, '');\n  const a = s.indexOf('{'), b = s.lastIndexOf('}');\n  try { return JSON.parse(s.slice(a, b + 1)); }\n  catch (e) { throw new Error(`${step} did not return valid JSON. Click \"Execute workflow\" again.`); }\n}\nconst ins = $('Fee facts library').first().json;\nconst pulse = $('Final pulse').first().json.pulse;\nconst exp = parseJson($input.first().json.text, 'Step 3 (fee explainer)');\n\nconst words = pulse.replace(/[*#>_`]/g, ' ').split(/\\s+/).filter(Boolean).length;\nif (words > 250) throw new Error(`Weekly pulse is ${words} words (limit 250). Click \"Execute workflow\" again.`);\nconst bullets = (exp.bullets || []).slice(0, 6);\nif (bullets.length < 3) throw new Error('Fee explainer returned fewer than 3 bullets. Re-run.');\n\nconst date = $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');\nconst f = ins.fee_facts;\nconst record = {\n  date,\n  top_themes: ins.top_3_themes,\n  weekly_pulse: pulse,\n  identified_fee_issue: `${ins.fee_issue.name}: ${ins.fee_issue.user_confusion} (${ins.fee_issue.mention_count} mentions)`,\n  explanation_bullets: bullets,\n  source_links: f.source_links,\n};\n\nconst explainerText =\n  `${exp.title || f.topic}\\n` + bullets.map(b => `• ${b}`).join('\\n') +\n  `\\nSources:\\n` + f.source_links.map(l => `- ${l}`).join('\\n') +\n  `\\nLast checked: ${f.last_checked}`;\n\nconst plainPulse = pulse.replace(/\\*\\*/g, '').replace(/^#+\\s*/gm, '');\nconst doc_text =\n  `\\n\\n========== ${date} | Weekly Product Pulse ==========\\n\\n` +\n  `${plainPulse}\\n\\n--- Fee explainer (support snippet) ---\\n${explainerText}\\n\\n` +\n  `--- Log record (JSON) ---\\n${JSON.stringify(record, null, 2)}\\n`;\n\n// Minimal markdown -> HTML for email\nconst esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nfunction mdToHtml(md) {\n  return md.split('\\n').map(line => {\n    let l = esc(line).replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>').replace(/(https?:\\/\\/\\S+)/g, '<a href=\"$1\">$1</a>');\n    if (/^\\s*[-•*]\\s+/.test(line)) return `<li>${l.replace(/^\\s*[-•*]\\s+/, '')}</li>`;\n    if (/^\\s*\\d+\\.\\s+/.test(line)) return `<li>${l.replace(/^\\s*\\d+\\.\\s+/, '')}</li>`;\n    return l ? `<p style=\"margin:6px 0\">${l}</p>` : '';\n  }).join('\\n');\n}\nconst explainerHtml =\n  `<p><b>${esc(exp.title || f.topic)}</b></p><ul>` + bullets.map(b => `<li>${esc(b)}</li>`).join('') + `</ul>` +\n  `<p>Sources:<br>` + f.source_links.map(l => `<a href=\"${l}\">${l}</a>`).join('<br>') + `</p>` +\n  `<p><i>Last checked: ${f.last_checked}</i></p>`;\n\nconst email_subject = `Weekly Product Pulse + Customer Clarification — ${date}`;\nconst email_html =\n  `<div style=\"font-family:Arial,sans-serif;font-size:14px;line-height:1.5\">` +\n  `<h2>Weekly Product Pulse</h2>${mdToHtml(pulse)}<hr>` +\n  `<h2>Customer clarification: reusable support snippet</h2>${explainerHtml}</div>`;\n\nconst approval_message =\n  `Review the outputs below. Approve = append to the Google Doc log AND create a Gmail draft (nothing is sent).\\n\\n` +\n  `TOP THEMES: ${ins.top_3_themes.join(' | ')}\\n` +\n  `FEE ISSUE: ${record.identified_fee_issue}\\n` +\n  `PULSE WORD COUNT: ${words}/250\\n\\n` +\n  `===== WEEKLY PULSE =====\\n${plainPulse}\\n\\n===== FEE EXPLAINER =====\\n${explainerText}`;\n\n// Payload for the web app (Respond to Webhook)\nconst ui = {\n  meta: ins.meta, themes: ins.themes, theme_coverage: ins.theme_coverage, top_3_themes: ins.top_3_themes, quotes: ins.quotes,\n  fee_issue: ins.fee_issue, key_observation: ins.key_observation,\n  pulse, pulse_word_count: words,\n  explainer: { title: exp.title || f.topic, bullets, source_links: f.source_links, last_checked: f.last_checked },\n  email_subject, record,\n};\nreturn [{ json: { record, pulse_word_count: words, doc_text, email_subject, email_html, approval_message, ui } }];"
       },
-      "id": "ca260526-1d71-495f-ba1e-4c11c0059e44",
+      "id": "cfa519fd-bed4-41fc-855a-5849aa8b0f24",
       "name": "Assemble outputs",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -286,7 +286,7 @@
           "maxOutputTokens": 4096
         }
       },
-      "id": "15aabffa-cd70-4efd-bc0b-7b6fa4a222b5",
+      "id": "2580e536-d551-4b25-bf5f-09b7f91dfbc8",
       "name": "Gemini Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
@@ -306,7 +306,7 @@
           },
           "conditions": [
             {
-              "id": "2e325f9d-f5c9-4453-8b41-857d0891fe43",
+              "id": "17513590-5b71-4d74-bb03-3a864ec58703",
               "leftValue": "={{ $('Run from app (webhook)').isExecuted }}",
               "rightValue": true,
               "operator": {
@@ -321,7 +321,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "2db9514b-8f02-4c27-ab93-a7578416720c",
+      "id": "3d0ce5d3-8838-46e3-95d4-4821309c3ef9",
       "name": "From app?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -336,7 +336,7 @@
         "responseBody": "={{ JSON.stringify({ ...$json.ui, resume_url: $execution.resumeUrl, execution_id: $execution.id }) }}",
         "options": {}
       },
-      "id": "a68803b5-1a1f-400e-b0df-231e958615ba",
+      "id": "85ccf842-1ffc-460e-ac25-067f9a17d970",
       "name": "Send results to app",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -356,7 +356,7 @@
         "resumeUnit": "hours",
         "options": {}
       },
-      "id": "c29b76af-8b74-46a7-8427-d118703535c5",
+      "id": "b2bb3923-d738-490c-a0f0-f85548f95a16",
       "name": "APPROVAL - wait for app",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -364,7 +364,7 @@
         4080,
         -40
       ],
-      "webhookId": "c2a723ba-37a2-4434-b227-3e3fbf28337e"
+      "webhookId": "16581c05-a2ee-4fb0-8cab-29112ff39258"
     },
     {
       "parameters": {
@@ -381,7 +381,7 @@
         },
         "options": {}
       },
-      "id": "15430907-3a99-49b9-8bfe-c3bd9304b4e3",
+      "id": "52603f30-3396-407c-8186-96c3e5ca05bb",
       "name": "APPROVAL - email me",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
@@ -389,7 +389,7 @@
         3860,
         240
       ],
-      "webhookId": "b82d23f7-d86a-40a3-a427-f6142420b4ac"
+      "webhookId": "c5641b4d-4626-42c3-9396-ba826a672663"
     },
     {
       "parameters": {
@@ -402,7 +402,7 @@
           },
           "conditions": [
             {
-              "id": "1df6886c-3d86-4359-bab1-22e20c1fcc2c",
+              "id": "196b1df5-3e27-4880-b8d3-f01f0ef5cf9d",
               "leftValue": "={{ $json.data?.approved ?? $json.body?.approved ?? false }}",
               "rightValue": true,
               "operator": {
@@ -417,7 +417,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "92948dda-f95a-4bed-bd89-a1ca4a893483",
+      "id": "a9bfb4bc-b9d7-493e-86ca-81a7ee39659b",
       "name": "Approved?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -428,23 +428,59 @@
     },
     {
       "parameters": {
-        "operation": "update",
-        "documentURL": "={{ $('Config').first().json.doc_id }}",
-        "actionsUi": {
-          "actionFields": [
+        "url": "=https://docs.googleapis.com/v1/documents/{{ $('Config').first().json.doc_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDocsOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
             {
-              "action": "insert",
-              "text": "={{ $('Assemble outputs').first().json.doc_text }}{{ $('APPROVAL - wait for app').isExecuted && $('APPROVAL - wait for app').first().json.body?.approver_name ? 'Approved by: ' + $('APPROVAL - wait for app').first().json.body.approver_name + ' on ' + $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm') + ' IST\\n' : '' }}"
+              "name": "fields",
+              "value": "body/content/endIndex"
             }
           ]
-        }
+        },
+        "options": {}
       },
-      "id": "56251674-4f18-4075-a970-0504cfe00501",
-      "name": "Append to Google Doc",
-      "type": "n8n-nodes-base.googleDocs",
-      "typeVersion": 2,
+      "id": "938b9335-0a37-454f-8481-eb1824a5a978",
+      "name": "Read Doc end",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         4520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build one formatted Google Doc entry (Docs API batchUpdate requests), appended at the end of the doc.\nconst a = $('Assemble outputs').first().json;\nconst rec = a.record, ui = a.ui, meta = ui.meta || {};\nconst fromApp = $('APPROVAL - wait for app').isExecuted;\nconst decision = fromApp ? ($('APPROVAL - wait for app').first().json.body || {}) : {};\nconst approver = decision.approver_name || (fromApp ? 'web app' : 'email approval');\nconst when = $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm') + ' IST';\n\nconst content = ($input.first().json.body || {}).content || [];\nconst L = Math.max(1, (content.length ? content[content.length - 1].endIndex : 2) - 1); // before the doc's final newline\n\nlet T = '';\nconst paras = [], bold = [], italic = [], gray = [], small = [], mono = [], links = [], lists = [];\nlet list = null;\nfunction closeList() { if (list) { lists.push(list); list = null; } }\nfunction para(text, o = {}) {\n  let plain = '';\n  const b = [];\n  if (o.raw) plain = text;\n  else text.split(/(\\*\\*[^*]+\\*\\*)/).forEach(seg => {\n    if (/^\\*\\*[^*]+\\*\\*$/.test(seg)) { const s0 = plain.length; plain += seg.slice(2, -2); b.push([s0, plain.length]); }\n    else plain += seg;\n  });\n  plain = plain.replace(/\\s+$/, '') || ' ';\n  const start = T.length + 1;\n  T += '\\n' + plain;\n  const s = L + start, e = s + plain.length;\n  if (o.style) paras.push([s, e, o.style]);\n  b.forEach(([x, y]) => bold.push([s + x, s + y]));\n  if (o.bold) bold.push([s, e]);\n  if (o.boldUntil) bold.push([s, s + o.boldUntil]);\n  if (o.italic) italic.push([s, e]);\n  if (o.gray) gray.push([s, e]);\n  if (o.small) small.push([s, e]);\n  if (o.mono) mono.push([s, e]);\n  if (o.link) links.push([s, e, o.link]);\n  if (o.list) {\n    if (!list || list.preset !== o.list) { closeList(); list = { preset: o.list, s, e }; } else list.e = e;\n  } else closeList();\n}\nconst BUL = 'BULLET_DISC_CIRCLE_SQUARE', NUM = 'NUMBERED_DECIMAL_ALPHA_ROMAN';\n\n// ---- 1. Title + meta\npara(`Weekly Product Pulse — ${rec.date}`, { style: 'HEADING_1' });\npara(`${meta.review_count ?? '?'} reviews · ${meta.date_from ?? ''} to ${meta.date_to ?? ''} · Source: ${meta.source ?? 'Google Play'} · Approved by ${approver} on ${when}`, { italic: true, gray: true, small: true, raw: true });\n\n// ---- 2. At a glance\npara('At a glance', { style: 'HEADING_2' });\nconst byName = n => (ui.themes || []).find(t => t.name.toLowerCase() === String(n).toLowerCase()) || {};\n(rec.top_themes || []).forEach(n => {\n  const t = byName(n);\n  const stats = t.review_count != null ? ` — ${t.review_count} reviews (${t.share_pct}%), avg ${t.avg_rating ?? '–'}★` : '';\n  para(`**${n}**${stats}`, { list: NUM });\n});\nconst feeName = String(rec.identified_fee_issue).split(':')[0];\npara(`Fee issue: **${feeName}**`, { list: BUL });\npara(`Pulse length: ${ui.pulse_word_count ?? '?'} / 250 words`, { list: BUL });\n\n// ---- 3. Weekly pulse (markdown -> doc structure)\npara('Weekly pulse', { style: 'HEADING_2' });\nfor (const raw of String(rec.weekly_pulse).split('\\n')) {\n  const line = raw.trim().replace(/^>\\s*/, '');\n  if (!line) continue;\n  let m;\n  if ((m = line.match(/^#{1,6}\\s+(.*)$/)) || (m = line.match(/^\\*\\*([^*]+)\\*\\*:?$/))) para(m[1].replace(/\\*\\*/g, '').replace(/:$/, ''), { style: 'HEADING_3' });\n  else if ((m = line.match(/^[-*•]\\s+(.*)$/))) para(m[1], { list: BUL });\n  else if ((m = line.match(/^\\d+[.)]\\s+(.*)$/))) para(m[1], { list: NUM });\n  else para(line);\n}\n\n// ---- 4. Fee issue + explainer\npara('Fee issue identified', { style: 'HEADING_2' });\npara(rec.identified_fee_issue, { raw: true, boldUntil: feeName.length });\npara('Fee explainer (customer support snippet)', { style: 'HEADING_2' });\npara(ui.explainer?.title || 'How charges work', { bold: true, raw: true });\n(rec.explanation_bullets || []).forEach(b => para(b, { list: BUL, raw: true }));\npara('Official sources', { bold: true, raw: true });\n(rec.source_links || []).forEach(u => para(u, { list: BUL, link: u, raw: true }));\npara(`Last checked: ${ui.explainer?.last_checked ?? ''}`, { italic: true, gray: true, raw: true });\n\n// ---- 5. Log record (JSON)\npara('Log record (JSON)', { style: 'HEADING_2' });\npara(JSON.stringify(rec, null, 2), { mono: true, small: true, gray: true, raw: true });\npara(' ');\ncloseList();\n\n// ---- requests\nconst R = (s, e) => ({ startIndex: s, endIndex: e });\nconst all = R(L, L + T.length), ours = R(L + 1, L + T.length);\nconst requests = [\n  { insertText: { location: { index: L }, text: T } },\n  { deleteParagraphBullets: { range: ours } },\n  { updateParagraphStyle: { range: ours, paragraphStyle: { namedStyleType: 'NORMAL_TEXT', indentStart: { magnitude: 0, unit: 'PT' }, indentFirstLine: { magnitude: 0, unit: 'PT' } }, fields: 'namedStyleType,indentStart,indentFirstLine' } },\n  { updateTextStyle: { range: all, textStyle: {}, fields: 'bold,italic,underline,weightedFontFamily,fontSize,foregroundColor,link' } },\n];\nparas.forEach(([s, e, st]) => requests.push({ updateParagraphStyle: { range: R(s, e), paragraphStyle: { namedStyleType: st }, fields: 'namedStyleType' } }));\nlists.forEach(l => requests.push({ createParagraphBullets: { range: R(l.s, l.e), bulletPreset: l.preset } }));\nconst ts = (arr, textStyle, fields) => arr.forEach(([s, e]) => { if (e > s) requests.push({ updateTextStyle: { range: R(s, e), textStyle, fields } }); });\nts(bold, { bold: true }, 'bold');\nts(italic, { italic: true }, 'italic');\nts(gray, { foregroundColor: { color: { rgbColor: { red: 0.4, green: 0.4, blue: 0.4 } } } }, 'foregroundColor');\nts(small, { fontSize: { magnitude: 9, unit: 'PT' } }, 'fontSize');\nts(mono, { weightedFontFamily: { fontFamily: 'Roboto Mono' } }, 'weightedFontFamily');\nlinks.forEach(([s, e, url]) => requests.push({ updateTextStyle: { range: R(s, e), textStyle: { link: { url } }, fields: 'link' } }));\n\nreturn [{ json: { requests } }];"
+      },
+      "id": "e99b802c-5360-4412-822e-85811eae707e",
+      "name": "Build Doc entry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://docs.googleapis.com/v1/documents/{{ $('Config').first().json.doc_id }}:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDocsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ requests: $json.requests }) }}",
+        "options": {}
+      },
+      "id": "1dba676f-b7fc-4f31-85fa-da3da90e89f4",
+      "name": "Append to Google Doc",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4960,
         0
       ]
     },
@@ -458,12 +494,12 @@
           "sendTo": "={{ $('APPROVAL - wait for app').isExecuted ? ($('APPROVAL - wait for app').first().json.body?.draft_to || '') : '' }}"
         }
       },
-      "id": "3887da3a-33fa-4d20-a8ae-6af3ba6d264d",
+      "id": "9d02c380-5030-41da-819d-e481f693bec7",
       "name": "Create Gmail draft",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        4740,
+        5180,
         0
       ]
     },
@@ -471,12 +507,12 @@
       "parameters": {
         "jsCode": "const cfg = $('Config').first().json;\nconst decision = $('APPROVAL - wait for app').isExecuted ? ($('APPROVAL - wait for app').first().json.body || {}) : {};\nreturn [{ json: { status: 'saved', approver_name: decision.approver_name || null, draft_to: decision.draft_to || null, date: $('Assemble outputs').first().json.record.date,\n  doc_url: `https://docs.google.com/document/d/${cfg.doc_id}/edit`,\n  draft_id: $input.first().json.id || null } }];"
       },
-      "id": "21c0e3aa-b98e-4074-aeba-2f7f7995a4f2",
+      "id": "42c40bd9-b867-42d1-b44e-46f604010ca5",
       "name": "Saved result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4960,
+        5400,
         0
       ]
     },
@@ -485,7 +521,7 @@
         "assignments": {
           "assignments": [
             {
-              "id": "7e760e03-8cff-47a8-8b66-ea347e429609",
+              "id": "7ac29b52-4e8f-431b-b26d-0a6e26223fa5",
               "name": "status",
               "value": "rejected",
               "type": "string"
@@ -494,7 +530,7 @@
         },
         "options": {}
       },
-      "id": "83b39c59-5805-47fa-8c8f-fbe4804eea5c",
+      "id": "0a0d0579-6aa7-46aa-a153-ae1b3e4688b8",
       "name": "Rejected - nothing saved",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -505,11 +541,11 @@
     },
     {
       "parameters": {
-        "content": "## Weekly Product Pulse (Groww)\n1. Set **approver_email** in **Config**\n2. Select credentials on: Run from app (Header Auth), Gemini Chat Model, APPROVAL - email me, Append to Google Doc, Create Gmail draft\n3. Publish the workflow (needed for the web app webhook)\n\n**Approval gate**: from the web app = APPROVAL - wait for app (Approve/Reject buttons). Manual or scheduled runs = APPROVAL - email me. Nothing is written or drafted until approved. Emails are never sent.",
+        "content": "## Weekly Product Pulse (Groww)\n1. Set **approver_email** in **Config**\n2. Select credentials on: Run from app (Header Auth), Gemini Chat Model, APPROVAL - email me, Read Doc end + Append to Google Doc (Google Docs OAuth2), Create Gmail draft\n3. Publish the workflow (needed for the web app webhook)\n\n**Approval gate**: from the web app = APPROVAL - wait for app (Approve/Reject buttons). Manual or scheduled runs = APPROVAL - email me. Nothing is written or drafted until approved. Emails are never sent.",
         "height": 240,
         "width": 520
       },
-      "id": "f3de8681-b827-4cda-8991-4ebf9858f85c",
+      "id": "89bf4887-0f11-4ddf-9fe5-005dade6c494",
       "name": "Sticky - how to run",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -758,7 +794,7 @@
       "main": [
         [
           {
-            "node": "Append to Google Doc",
+            "node": "Read Doc end",
             "type": "main",
             "index": 0
           }
@@ -766,6 +802,28 @@
         [
           {
             "node": "Rejected - nothing saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Doc end": {
+      "main": [
+        [
+          {
+            "node": "Build Doc entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Doc entry": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Doc",
             "type": "main",
             "index": 0
           }
